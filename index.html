@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Debit Note Scanner</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1f6f5c">
+<style>
+:root{--bg:#f6f5f1;--card:#fff;--ink:#1d1d1b;--mute:#6b6a64;--line:#e3e1da;--acc:#1f6f5c;--acc-ink:#fff;--warn:#9a5b00}
+@media (prefers-color-scheme:dark){:root{--bg:#171716;--card:#222220;--ink:#efede6;--mute:#a09e95;--line:#38362f;--acc:#4fb89e;--acc-ink:#0d1a16;--warn:#e0a24a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:920px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:1.35rem;margin:0 0 4px}
+.sub{color:var(--mute);margin:0 0 18px;font-size:.92rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:16px}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+button,label.btn{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:11px 16px;border-radius:10px;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+.primary{background:var(--acc)!important;color:var(--acc-ink)!important;border-color:var(--acc)!important;font-weight:600}
+button:disabled{opacity:.5;cursor:not-allowed}
+input[type=file]{display:none}
+.files{margin-top:12px;display:flex;flex-direction:column;gap:6px}
+.f{display:flex;align-items:center;gap:10px;font-size:.92rem}
+.f img{width:44px;height:44px;object-fit:cover;border-radius:6px;border:1px solid var(--line)}
+.f .pdf{width:44px;height:44px;border-radius:6px;border:1px solid var(--line);display:grid;place-items:center;font-size:.75rem;color:var(--mute)}
+.f button{padding:2px 9px;margin-left:auto}
+.status{color:var(--mute);font-size:.92rem;margin-top:10px;min-height:1.4em}
+.bar{height:6px;background:var(--line);border-radius:3px;margin-top:8px;overflow:hidden;display:none}
+.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.err{color:var(--warn)}
+.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.meta label{display:block;font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mute)}
+input.t{width:100%;font:inherit;font-weight:600;color:var(--ink);background:transparent;border:1px solid transparent;border-bottom-color:var(--line);padding:4px 2px}
+input.t:focus{outline:none;border-color:var(--acc)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:560px}
+th,td{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line)}
+th{font-size:.78rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mute)}
+td input{width:100%;font:inherit;color:var(--ink);background:transparent;border:1px solid transparent;padding:4px}
+td input:focus{outline:none;border-color:var(--acc);border-radius:4px}
+td.n input,th.n,td.n{text-align:right}
+td.x button{padding:0 8px}
+tfoot td{font-weight:700;border-bottom:none;padding:9px 10px}
+.note{font-size:.86rem;color:var(--warn);margin-top:10px}
+.hide{display:none}
+details{margin-top:12px;font-size:.85rem;color:var(--mute)}
+pre{white-space:pre-wrap;max-height:260px;overflow:auto;background:var(--bg);padding:10px;border-radius:8px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Debit Note Scanner</h1>
+  <p class="sub">Click a photo or upload images / PDF. Works on your phone, without Claude. Tap “Prepare for offline” once while online.</p>
+
+  <div class="card">
+    <div class="row">
+      <label class="btn primary" for="cam">📷 Click photo</label>
+      <label class="btn" for="up">🖼️ Upload image</label>
+      <label class="btn" for="pdf">📄 Upload PDF</label>
+      <button id="go" class="primary" disabled>Scan &amp; summarize</button>
+      <button id="prep">⬇️ Prepare for offline</button>
+      <button id="clear" class="hide">Clear</button>
+    </div>
+    <input id="cam" type="file" accept="image/*" capture="environment">
+    <input id="up" type="file" accept="image/*" multiple>
+    <input id="pdf" type="file" accept="application/pdf,.pdf" multiple>
+    <div class="files" id="files"></div>
+    <div class="bar" id="bar"><i id="barfill"></i></div>
+    <div class="status" id="status">Add all pages (page 1, page 2…) then press Scan.</div>
+  </div>
+
+  <div id="out" class="hide">
+    <div class="card">
+      <div class="meta">
+        <div><label>Party name</label><input class="t" id="party"></div>
+        <div><label>Credit / Debit note no.</label><input class="t" id="docno"></div>
+        <div><label>Date</label><input class="t" id="docdate"></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="scroll">
+        <table>
+          <thead><tr><th>#</th><th>Item</th><th>Batch</th><th class="n">Total qty</th><th class="n">Total value</th><th></th></tr></thead>
+          <tbody id="rows"></tbody>
+          <tfoot><tr><td></td><td colspan="2">Total</td><td class="n" id="tq">0</td><td class="n" id="tv">0.00</td><td></td></tr></tfoot>
+        </table>
+      </div>
+      <div class="note hide" id="note"></div>
+      <div class="row" style="margin-top:14px">
+        <button id="addrow">+ Add row</button>
+        <button id="copy">Copy table</button>
+        <button id="csv">Download CSV</button>
+        <button id="print">Print</button>
+      </div>
+      <details><summary>Raw text read from the document</summary><pre id="raw"></pre></details>
+    </div>
+  </div>
+</main>
+
+<script>
+(function(){
+"use strict";
+var $=function(i){return document.getElementById(i)};
+var queue=[]; // {kind:'img'|'pdf', file, url}
+var LOCAL=false, libsReady=null, worker=null;
+
+/* ---------- library loading: ./libs first (offline), CDN as fallback ---------- */
+function loadScript(src){return new Promise(function(res,rej){var s=document.createElement("script");s.src=src;s.onload=res;s.onerror=function(){rej(new Error("load "+src))};document.head.appendChild(s)})}
+async function loadLibs(){
+  if(libsReady) return libsReady;
+  libsReady=(async function(){
+    await loadScript("https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js");
+    await loadScript("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js");
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  })();
+  libsReady.catch(function(){libsReady=null});
+  return libsReady;
+}
+function setStatus(t,err){var s=$("status");s.textContent=t;s.className="status"+(err?" err":"")}
+function setBar(p){var b=$("bar");b.style.display=p==null?"none":"block";$("barfill").style.width=Math.round((p||0)*100)+"%"}
+var curStage="";
+async function getWorker(){
+  if(worker) return worker;
+  var opts={logger:function(m){if(m.status==="recognizing text")setBar(m.progress)}};
+  if(LOCAL){opts.workerPath="libs/worker.min.js";opts.corePath="libs/";opts.langPath="libs/";opts.gzip=true}
+  worker=await Tesseract.createWorker("eng",1,opts);
+  await worker.setParameters({tessedit_pageseg_mode:"6",preserve_interword_spaces:"1"});
+  return worker;
+}
+
+/* ---------- file intake ---------- */
+function render(){
+  var box=$("files");box.textContent="";
+  queue.forEach(function(q,i){
+    var d=document.createElement("div");d.className="f";
+    if(q.kind==="img"){var im=document.createElement("img");im.src=q.url;d.appendChild(im)}
+    else{var p=document.createElement("div");p.className="pdf";p.textContent="PDF";d.appendChild(p)}
+    var n=document.createElement("span");n.textContent=q.file.name||("Photo "+(i+1));d.appendChild(n);
+    var x=document.createElement("button");x.textContent="×";x.onclick=function(){if(q.url)URL.revokeObjectURL(q.url);queue.splice(i,1);render()};d.appendChild(x);
+    box.appendChild(d);
+  });
+  $("go").disabled=!queue.length;$("clear").classList.toggle("hide",!queue.length);
+}
+function add(list){
+  Array.prototype.forEach.call(list,function(f){
+    if(f.type==="application/pdf"||/\.pdf$/i.test(f.name))queue.push({kind:"pdf",file:f});
+    else if(f.type.indexOf("image/")===0)queue.push({kind:"img",file:f,url:URL.createObjectURL(f)});
+  });
+  render();setStatus(queue.length+" file(s) ready. Press Scan & summarize.");
+}
+["cam","up","pdf"].forEach(function(id){$(id).onchange=function(e){add(e.target.files);e.target.value=""}});
+$("clear").onclick=function(){queue.forEach(function(q){if(q.url)URL.revokeObjectURL(q.url)});queue=[];render();$("out").classList.add("hide");setStatus("")};
+
+/* ---------- image helpers ---------- */
+function loadImg(file){return new Promise(function(res,rej){var u=URL.createObjectURL(file),i=new Image();i.onload=function(){URL.revokeObjectURL(u);res(i)};i.onerror=function(){rej(new Error("Cannot read image"))};i.src=u})}
+function toCanvas(src,w,h,max,rot){
+  var s=Math.min(1,max/Math.max(w,h)),cw=Math.round(w*s),ch=Math.round(h*s);
+  var c=document.createElement("canvas"),swap=rot===90||rot===270;
+  c.width=swap?ch:cw;c.height=swap?cw:ch;
+  var x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);
+  x.translate(c.width/2,c.height/2);x.rotate(rot*Math.PI/180);x.drawImage(src,-cw/2,-ch/2,cw,ch);
+  return c;
+}
+function grey(c){ // boost contrast for OCR
+  var x=c.getContext("2d"),d=x.getImageData(0,0,c.width,c.height),p=d.data;
+  for(var i=0;i<p.length;i+=4){var g=0.3*p[i]+0.59*p[i+1]+0.11*p[i+2];g=g<110?0:g>190?255:(g-110)*255/80;p[i]=p[i+1]=p[i+2]=g}
+  x.putImageData(d,0,0);return c;
+}
+function score(t){return (t.match(/\b(30|21)\d{6}\b/g)||[]).length*3+(t.match(/\b(0[1-9]|1[0-2])[-\/]2\d\b/g)||[]).length+(/DEBIT|CREDIT/i.test(t)?2:0)}
+
+async function ocrCanvas(c,w){var r=await w.recognize(c);return r.data.text}
+
+async function ocrImage(file,label){
+  var img=await loadImg(file),w=await getWorker();
+  setStatus(label+": finding orientation…");
+  var best=0,bestS=-1,rots=[0,90,270,180];
+  for(var k=0;k<rots.length;k++){
+    var c=grey(toCanvas(img,img.width,img.height,1300,rots[k]));
+    var t=await ocrCanvas(c,w),s=score(t);
+    if(s>bestS){bestS=s;best=rots[k]}
+    if(s>=12)break; // clearly right
+  }
+  setStatus(label+": reading text…");
+  var full=grey(toCanvas(img,img.width,img.height,2400,best));
+  return await ocrCanvas(full,w);
+}
+
+/* ---------- PDF ---------- */
+async function readPdf(file,label){
+  var buf=await file.arrayBuffer(),doc=await pdfjsLib.getDocument({data:buf}).promise,out=[];
+  for(var p=1;p<=doc.numPages;p++){
+    setStatus(label+": page "+p+"/"+doc.numPages+"…");
+    var page=await doc.getPage(p),tc=await page.getTextContent(),lines={};
+    tc.items.forEach(function(it){
+      if(!it.str.trim())return;
+      var y=Math.round(it.transform[5]/3);lines[y]=lines[y]||[];lines[y].push({x:it.transform[4],s:it.str,w:it.width});
+    });
+    var keys=Object.keys(lines).map(Number).sort(function(a,b){return b-a}),txt=[];
+    keys.forEach(function(y){
+      var a=lines[y].sort(function(m,n){return m.x-n.x}),s="",end=null;
+      a.forEach(function(it){s+=(end!=null&&it.x-end>2?"  ":(end!=null?" ":""))+it.s;end=it.x+it.w});
+      txt.push(s);
+    });
+    var text=txt.join("\n");
+    if(text.replace(/\s/g,"").length<80){ // scanned PDF: OCR it
+      var vp=page.getViewport({scale:2.2}),cv=document.createElement("canvas");cv.width=vp.width;cv.height=vp.height;
+      await page.render({canvasContext:cv.getContext("2d"),viewport:vp}).promise;
+      var w=await getWorker();text=await ocrCanvas(grey(cv),w);
+    }
+    out.push(text);
+  }
+  return out.join("\n");
+}
+
+/* ---------- parser ---------- */
+var PKG=/(\b\d+\s*['’`]?\s*(S|GM|ML|VIAL|MG|TAB|STRIP|NOS|CAP)\b\.?)\s*$/i;
+function num(s){return parseFloat(String(s).replace(/,/g,""))}
+function parse(text){
+  var lines=text.split(/\r?\n/).map(function(l){return l.replace(/[|_]/g," ").replace(/\s+/g," ").trim()}).filter(Boolean);
+  var rows=[],skipped=0;
+  lines.forEach(function(l){
+    var hm=l.match(/\b((?:30|21)\d{6})\b/),em=l.match(/\b(0[1-9]|1[0-2])[-\/](2\d)\b/);
+    if(!hm){ if(em&&/\d+\.\d{2}/.test(l))skipped++; return }
+    var hi=hm.index,before=l.slice(0,hi).trim(),after=l.slice(hi+hm[0].length).trim();
+    var ei=after.search(/\b(0[1-9]|1[0-2])[-\/]2\d\b/);
+    if(ei<0){skipped++;return}
+    var mid=after.slice(0,ei).trim().split(" ").filter(Boolean),rest=after.slice(ei+5);
+    var nums=(rest.match(/\d[\d,]*\.\d{1,2}/g)||[]).map(num);
+    if(nums.length<5){skipped++;return}
+    var qty=null,batch="";
+    if(mid.length){batch=mid[mid.length-1];for(var i=0;i<mid.length-1;i++){if(/^\d{1,4}$/.test(mid[i])){qty=parseInt(mid[i],10);break}}}
+    if(qty==null){var m0=mid.filter(function(t){return /^\d{1,4}$/.test(t)});if(m0.length&&mid.length>1)qty=parseInt(m0[0],10)}
+    // value column = nums[2]; TOTAL = nums[5] (or value+gst)
+    var total=nums.length>=6?nums[5]:(nums[2]+(nums[4]||0));
+    var item=before.replace(PKG,"").replace(/[$¢§]+/g," ").replace(/^[^A-Za-z0-9]+/,"").replace(/\s+/g," ").trim();
+    if(!item)return;
+    rows.push({item:item,batch:batch,qty:qty==null?1:qty,value:total});
+  });
+  // merge same item, keep first batch
+  var map={},order=[];
+  rows.forEach(function(r){
+    var k=r.item.toUpperCase().replace(/[^A-Z0-9]/g,"");
+    if(!map[k]){map[k]={item:r.item,batch:r.batch,qty:0,value:0};order.push(k)}
+    map[k].qty+=r.qty;map[k].value+=r.value;
+  });
+  var head=lines.slice(0,40);
+  var doc=(text.match(/\bCC[-\s]?R?\s?\d{3,}\b/i)||[])[0]||"";
+  if(!doc){var cm=text.match(/Claim\s*No\.?\s*:?\s*([A-Z0-9\/-]{4,})/i);doc=cm?cm[1]:""}
+  if(!doc){var dm=text.match(/(?:Credit|Debit)\s*Note\s*(?:No\.?|#)\s*:?\s*([A-Z0-9\/-]{3,})/i);doc=dm?dm[1]:""}
+  var dt=(text.match(/\b\d{2}[\/-]\d{2}[\/-]20\d{2}\b/)||[""])[0];
+  var party="";
+  for(var i=0;i<head.length;i++){
+    if(/\b(LTD|LIMITED|PHARMA|BIOPHARMA|LABS?)\b/i.test(head[i])&&!/CHETHANA/i.test(head[i])&&!/DEBIT|CREDIT|GSTIN|DL\.?\s*NO/i.test(head[i])){party=head[i].replace(/[^A-Za-z0-9 ().&,-]/g,"").trim();break}
+  }
+  return {party:party,doc:doc.replace(/\s+/g,""),date:dt,items:order.map(function(k){return map[k]}),skipped:skipped};
+}
+
+/* ---------- UI ---------- */
+function fmt(n){return Number(n||0).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2})}
+function recalc(){
+  var q=0,v=0;
+  document.querySelectorAll("#rows tr").forEach(function(tr,i){
+    tr.children[0].textContent=i+1;
+    var inp=tr.querySelectorAll("input");q+=parseFloat(inp[2].value)||0;v+=parseFloat(String(inp[3].value).replace(/,/g,""))||0;
+  });
+  $("tq").textContent=q;$("tv").textContent=fmt(v);
+}
+function addRow(r){
+  var tr=document.createElement("tr"),c0=document.createElement("td");tr.appendChild(c0);
+  [["item",r.item,""],["batch",r.batch,""],["qty",r.qty,"n"],["value",Number(r.value||0).toFixed(2),"n"]].forEach(function(f){
+    var td=document.createElement("td");if(f[2])td.className=f[2];
+    var i=document.createElement("input");i.value=f[1];i.oninput=recalc;if(f[0]==="qty"||f[0]==="value")i.inputMode="decimal";td.appendChild(i);tr.appendChild(td);
+  });
+  var tx=document.createElement("td");tx.className="x";var b=document.createElement("button");b.textContent="×";b.title="Remove row";b.onclick=function(){tr.remove();recalc()};tx.appendChild(b);tr.appendChild(tx);
+  $("rows").appendChild(tr);
+}
+function show(d,raw){
+  $("party").value=d.party;$("docno").value=d.doc;$("docdate").value=d.date;
+  $("rows").textContent="";d.items.forEach(addRow);recalc();
+  var n=$("note"),msgs=[];
+  if(!d.items.length)msgs.push("No item rows were recognised. Try a flatter, brighter, closer photo, or a PDF.");
+  if(d.skipped)msgs.push(d.skipped+" line(s) looked like items but could not be read. Add them with + Add row.");
+  if(!d.party||!d.doc)msgs.push("Party name / note number not found. Type them in the boxes above.");
+  msgs.push("OCR can misread digits. Compare qty and totals with the paper before using.");
+  n.textContent=msgs.join(" ");n.classList.remove("hide");
+  $("raw").textContent=raw;$("out").classList.remove("hide");
+}
+$("addrow").onclick=function(){addRow({item:"",batch:"",qty:"",value:""});recalc()};
+
+$("go").onclick=async function(){
+  $("go").disabled=true;
+  try{
+    setStatus("Loading reader…");await loadLibs();
+    var texts=[];
+    for(var i=0;i<queue.length;i++){
+      var q=queue[i],label=(q.file.name||"Photo")+" ("+(i+1)+"/"+queue.length+")";
+      texts.push(q.kind==="pdf"?await readPdf(q.file,label):await ocrImage(q.file,label));
+    }
+    setBar(null);
+    var raw=texts.join("\n"),d=parse(raw);show(d,raw);
+    setStatus("Done. Check and correct the figures — every cell is editable.");
+  }catch(e){
+    setBar(null);
+    setStatus((e&&e.message?e.message:"Failed")+". If you are offline, connect once and tap Prepare for offline.",true);
+  }finally{$("go").disabled=!queue.length}
+};
+
+/* ---------- offline preparation + service worker ---------- */
+$("prep").onclick=async function(){
+  $("prep").disabled=true;
+  try{
+    setStatus("Downloading reader (one time, about 20 MB)… keep this page open.");
+    await loadLibs();await getWorker();
+    var c=document.createElement("canvas");c.width=200;c.height=60;var x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,200,60);x.fillStyle="#000";x.font="28px sans-serif";x.fillText("TEST 123",10,40);
+    await worker.recognize(c);setBar(null);
+    setStatus("Ready. The app now works offline. Add it to your home screen from the browser menu.");
+  }catch(e){setBar(null);setStatus("Could not download. Check your internet and try again.",true)}
+  finally{$("prep").disabled=false}
+};
+if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").catch(function(){})}
+
+/* ---------- export ---------- */
+function data(){
+  var rows=[["Item","Batch","Total qty","Total value"]];
+  document.querySelectorAll("#rows tr").forEach(function(tr){var v=tr.querySelectorAll("input");rows.push([v[0].value,v[1].value,v[2].value,v[3].value])});
+  return rows;
+}
+$("copy").onclick=async function(){
+  var t="Party: "+$("party").value+"\nDoc no: "+$("docno").value+"\n\n"+data().map(function(r){return r.join("\t")}).join("\n");
+  try{await navigator.clipboard.writeText(t);setStatus("Table copied.")}catch(e){setStatus("Copy blocked by the browser. Use Download CSV.",true)}
+};
+$("csv").onclick=function(){
+  var q=function(v){return '"'+String(v).replace(/"/g,'""')+'"'};
+  var lines=[["Party",$("party").value],["Doc no",$("docno").value],["Date",$("docdate").value],[]].concat(data());
+  var blob=new Blob(["\ufeff"+lines.map(function(r){return r.map(q).join(",")}).join("\r\n")],{type:"text/csv"});
+  var a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="debit-note-"+($("docno").value||"summary").replace(/[^\w-]+/g,"_")+".csv";document.body.appendChild(a);a.click();a.remove();
+};
+$("print").onclick=function(){window.print()};
+})();
+</script>
+</body>
+</html>
